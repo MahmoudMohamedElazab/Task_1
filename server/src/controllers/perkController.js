@@ -71,16 +71,36 @@ export async function createPerk(req, res, next) {
 // Update an existing perk by ID and validate only the fields that are being updated 
 export async function updatePerk(req, res, next) {
   try {
-    
-    const { value, error } = perkSchema.validate(req.body, { abortEarly: false , noDefaults: true });
-    if (error) return res.status(400).json({ message: error.message });
-
-    const doc = await Perk.findByIdAndUpdate(req.params.id,
-      { $set: value },
-      { new: true, runValidators: true }
+    // make all fields optional for update, without defaults
+    const updateSchema = perkSchema.fork(
+      Object.keys(perkSchema.describe().keys),
+      (field) => field.optional()
     );
 
-    if (!doc) return res.status(404).json({ message: 'Perk not found' });
+    const { value, error } = updateSchema.validate(req.body, { abortEarly: false, noDefaults: true });
+    if (error) return res.status(400).json({ message: error.message });
+
+    // find current doc
+    const existingDoc = await Perk.findById(req.params.id);
+    if (!existingDoc) return res.status(404).json({ message: 'Perk not found' });
+
+    // build update object with only changed fields
+    const updates = {};
+    for (const key of Object.keys(value)) {
+      if (value[key] !== undefined && value[key] !== existingDoc[key]) {
+        updates[key] = value[key];
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ message: 'No changes detected' });
+    }
+
+    const doc = await Perk.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    );
 
     res.json({ perk: doc });
   } catch (err) {
